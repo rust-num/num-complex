@@ -302,7 +302,14 @@ impl<T: Float> Complex<T> {
             // √(r e^(-iπ/2)) = √r e^(-iπ/4) = √(r/2) - i√(r/2)
             let one = T::one();
             let two = one + one;
-            let x = (self.im.abs() / two).sqrt();
+            let r = self.im.abs();
+            let x = if r < two * T::min_positive_value() {
+                // Halving r could lose a bit or round to zero. Use √(2r)/2
+                // here, where doubling cannot overflow.
+                (r * two).sqrt() / two
+            } else {
+                (r / two).sqrt()
+            };
             if self.im.is_sign_positive() {
                 Self::new(x, x)
             } else {
@@ -2046,6 +2053,25 @@ pub(crate) mod test {
                 // √(-n² - 0i) = 0 - ni
                 assert_eq!(Complex64::new(-n2, -0.0).sqrt(), Complex64::new(0.0, -n));
             }
+        }
+
+        #[test]
+        fn test_sqrt_tiny_imag() {
+            for bits in [1, 3, (1 << 52) + 1] {
+                let y = f64::from_bits(bits);
+                let expected = y.sqrt() * f64::consts::FRAC_1_SQRT_2;
+                for im in [y, -y] {
+                    let root = Complex64::new(0.0, im).sqrt();
+                    // An absolute tolerance would also accept zero.
+                    assert!((root.re / expected - 1.0).abs() <= 2.0 * f64::EPSILON);
+                    assert_eq!(root.im, root.re.copysign(im));
+                }
+            }
+            let y = f32::from_bits(1);
+            let root = Complex::new(0.0_f32, -y).sqrt();
+            let expected = y.sqrt() * core::f32::consts::FRAC_1_SQRT_2;
+            assert!((root.re / expected - 1.0).abs() <= 2.0 * f32::EPSILON);
+            assert_eq!(root.im, -root.re);
         }
 
         #[test]
